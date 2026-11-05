@@ -7,7 +7,8 @@ const TUD_SETTINGS = {
     // wifi - an absolute 'http://localhost:8000/...' would point the phone at
     // the phone itself. For the same reason the dev nginx listens on all
     // interfaces (port 3000), so http://<your-lan-ip>:3000/report/ works.
-    API_BASE_URL: '/tud_backend/api',
+    // API_BASE_URL: '/tud_backend/api',
+    API_BASE_URL: 'https://tidsanvandning.str.ki.se/tud_backend/api',
     DEFAULT_STUDY_NAME: 'default',
     DEFAULT_STUDIES_FILE: 'settings/studies_config.json',
     // Maintenance notice: set to true before short server maintenance to warn
