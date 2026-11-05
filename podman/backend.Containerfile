@@ -1,5 +1,6 @@
 # Backend image for the podman deployment.
-# Build from the repo root:  podman build -t trac-backend -f podman/backend.Containerfile podman
+# Run from the repo root:  podman build -t trac-backend -f podman/backend.Containerfile podman
+# The build context is the podman/ directory (last argument), so COPY paths are relative to podman/.
 # The backend source is not baked in; it is bind-mounted at /workspace/backend at run time.
 FROM python:3.13-slim
 
