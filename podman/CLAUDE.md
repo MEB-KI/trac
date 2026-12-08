@@ -64,59 +64,44 @@ Differences from upstream dev compose, all deliberate:
 - nginx: temp paths under `/tmp` (rootless-friendly), proxy `/tud_backend/` →
   `http://backend:8000`, static `/report/` from `frontend/src` mounted read-only.
 
-## Current migration (upstream release now on this branch)
+## MSSQL 2022 / new-release setup (implemented, tested locally, not yet on the server)
 
-The latest upstream release changed several things the podman files depend on.
-Goal: run as `docker-compose.dev.yml` **with the database set up as in
-`docker-compose.dev.mssql.yml`**, but on **MSSQL 2022**. That is a deliberate
-choice over upstream's `2025-latest`, as a step toward a later external
-MSSQL server. Re-initialise the DB from scratch, don't migrate the postgres data.
+The database is **MSSQL 2022** (`mcr.microsoft.com/mssql/server:2022-latest`),
+deliberately not upstream's `2025-latest`, as a step toward a later external MSSQL
+server. Postgres data is not migrated: the DB is re-initialised from scratch.
+`podman/README.md` has the run commands and the one-time switch procedure.
 
-Known gaps between `podman/` and upstream:
+- `db-init/init_mssql.sh`: podman port of the `mssql-init` compose service.
+  Idempotent, runs in a one-shot container from the mssql image (for `sqlcmd`).
+- The SA password is the podman secret `trac-mssql-sa-password` (`type=env`), never in
+  `.env`, so the backend doesn't see it. Healthcheck uses `sqlcmd` with it.
+- `backend-entrypoint.sh`: `uv sync --locked --no-dev`, then `uv pip install pymssql`
+  (not a declared upstream dependency; must come after `uv sync`, which removes
+  extras), then `uv run --no-sync` for `tud db upgrade`, `tud studies import` and
+  gunicorn `trac_timeuse.api:app`. `--no-sync` matters: a plain `uv run` re-adds dev deps.
+- `config.js` is mounted over `frontend/src/js/config.js` (same-origin API, `sv`/`en`).
+- `env.template` → `.env`. It lists every backend variable incl. the new
+  `TUD_FIELD_ENCRYPTION_KEYS`, `TUD_EXTERNAL_TASK_HMAC_SECRETS`,
+  `TUD_IMPRINT_URL`/`TUD_PRIVACY_URL`.
+- Use fully-qualified image names (`docker.io/library/...`). Short names depend on
+  the host's registries.conf.
 
-1. **Backend package renamed** `o_timeusediary_backend` → `trac_timeuse`.
-   The gunicorn target in `podman/backend.Containerfile` must be
-   `trac_timeuse.api:app`. The CLI is still `tud`.
-2. **Database → MSSQL 2022**
-   (`mcr.microsoft.com/mssql/server:2022-latest`, data in `/var/opt/mssql`,
-   runs as uid 10001 inside, needs ≥ 2 GB RAM, `ACCEPT_EULA=Y`, `MSSQL_SA_PASSWORD`).
-   - DB/login/user creation: port the idempotent `sqlcmd` steps from the
-     `mssql-init` service in `docker-compose.dev.mssql.yml` (one-shot container
-     or script under `podman/db-init/`). `podman/db-init/create_tud_db.sh`
-     is postgres-only and becomes obsolete. SA password and app password must
-     meet SQL Server complexity rules.
-   - Healthcheck: `sqlcmd -C` (tools18 path `/opt/mssql-tools18/bin/sqlcmd`)
-     instead of `pg_isready`. This also fixes the hardcoded user/db TODO.
-   - Driver: `pymssql` is **not** in `backend/pyproject.toml`. Upstream installs
-     it with `uv pip install 'pymssql>=2.3.0'` **after** `uv sync` on each
-     start, because `uv sync` removes extraneous packages. Do the same in the
-     Containerfile CMD.
-   - `.env`: `TUD_DATABASE_URL=mssql+pymssql://user:pass@db:1433/timeusediary_db`,
-     `TUD_DATABASE_PORT=1433`. URL-encode special chars in the password.
-     Reference: `dev_tools/docker/backend_settings/.env.dev-docker.mssql`.
-   - Don't publish 1433 to the host. Upstream does it for SSMS convenience only.
-   - New volume, e.g. `trac-mssql-data`. Leave `trac-postgres-data` until the new
-     setup is confirmed working.
-3. **New backend env vars** (diff `.env` against
-   `dev_tools/docker/backend_settings/.env.dev-docker*` and
-   `backend/src/trac_timeuse/settings.py`): `TUD_FIELD_ENCRYPTION_KEYS`
-   (generate a **new** key for the server, never reuse the committed dev key),
-   `TUD_EXTERNAL_TASK_HMAC_SECRETS`, `TUD_IMPRINT_URL`, `TUD_PRIVACY_URL`
-   (legal links moved here from the frontend), `TUD_FRONTEND_URL`.
-4. **Frontend config moved.** `frontend/src/settings/tud_settings.js`
-   (`window.TUD_SETTINGS`) is gone. It is now `frontend/src/js/config.js`, an ES
-   module with `export const config = { apiBaseUrl, localesUrl,
-   supportedLanguages, defaultLanguage, multiTimelinePolicy, studyName,
-   participantId }`. Replace `podman/tud_settings.js` with e.g. `podman/config.js`
-   based on `dev_tools/docker/frontend_settings/config.dev-docker.js`, mounted
-   at `/usr/share/nginx/html/report/js/config.js`. Prefer same-origin
-   `apiBaseUrl: '/tud_backend/api'`. Languages probably `['sv', 'en']` with
-   `sv` default. Confirm with the user.
-5. **nginx**: favicon moved to `favicon/favicon.ico`. Re-diff `podman/nginx.conf`
-   against `dev_tools/docker/webserver_config/dev.docker.nginx.conf`.
-6. Image versions: upstream compose now uses `nginx:1.31-alpine`. Keep ours in step.
-7. Update `podman/README.md`: file table, run commands, and the "did upstream
-   change files we copy" `git diff` paths (they now point at removed files).
+Gotchas found while testing (keep them in mind when touching env or DB setup):
+- `podman --env-file` keeps quotes literally. `.env` values must be unquoted.
+- Upstream's alembic config (`backend/src/trac_timeuse/database.py`,
+  `set_main_option`) is configparser-based and fails on `%`. So the app DB password
+  must be URL-safe (`A-Za-z0-9-_.~`), not URL-encoded. Worth reporting upstream.
+- `tud studies import` validates `hmac_secret_reference`s. Upstream's
+  `backend/studies_config.json` needs `test_hmac_key` in `TUD_EXTERNAL_TASK_HMAC_SECRETS`,
+  or the backend never starts.
+- `podman restart` keeps the env of container creation. After editing `.env`,
+  recreate with `podman run --replace …`.
+
+Still open / not verified on the real server: SELinux/rootless behaviour on RHEL 9,
+subuid range for MSSQL's uid 10001, healthchecks under the service user's session,
+and the licence edition (`MSSQL_PID=Developer` is test-only). Also open: whether to
+keep importing upstream's `studies_config.json` or use our own via
+`TUD_STUDIES_CONFIG_PATH`.
 
 ## Useful references in the repo
 

@@ -11,11 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN pip install --no-cache-dir uv
 
 COPY gunicorn_conf.py /etc/trac/gunicorn_conf.py
+COPY --chmod=755 backend-entrypoint.sh /usr/local/bin/backend-entrypoint.sh
 
 WORKDIR /workspace/backend
 
-# On every start: sync deps, migrate the DB schema, import studies, serve.
-CMD ["sh", \
-    "-lc", \
-    "uv sync && uv run tud db upgrade && uv run tud studies import --config studies_config.json && uv run gunicorn -c /etc/trac/gunicorn_conf.py o_timeusediary_backend.api:app"\
-]
+CMD ["/usr/local/bin/backend-entrypoint.sh"]
