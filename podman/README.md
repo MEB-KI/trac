@@ -173,7 +173,7 @@ git reset --hard origin/podman
 # Did upstream change what our podman/ copies are based on? If so, port the changes
 # into podman/config.js, podman/nginx.conf, podman/env.template (.env) or the run commands.
 git diff ORIG_HEAD HEAD -- frontend/src/js/config.js dev_tools/docker/ backend/.env.example \
-  docker-compose.dev.yml docker-compose.dev.mssql.yml
+  docker-compose.dev.yml docker-compose.dev.mssql.yml deployment/gunicorn_conf.py
 
 # Only needed if DB name/user/password changed; otherwise harmless
 podman run --rm --name mssql-init --network trac-net \

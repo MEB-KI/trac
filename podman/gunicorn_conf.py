@@ -7,12 +7,17 @@
 
 import multiprocessing
 
+from trac_timeuse.gunicorn_worker import TracUvicornWorker
+
 # Socket binding
 bind = "0.0.0.0:8000"
 
 # Worker processes
 workers = min(multiprocessing.cpu_count() * 2 + 1, 8)
-worker_class = "uvicorn.workers.UvicornWorker"
+# Forwards TUD_ROOTPATH (from --env-file .env) to uvicorn as the ASGI root_path.
+# nginx strips the prefix, so without this the admin templates and redirects
+# would build URLs without /tud_backend.
+worker_class = TracUvicornWorker
 
 # Timeouts
 timeout = 120
